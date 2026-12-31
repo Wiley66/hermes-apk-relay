@@ -27,6 +27,29 @@ jobs:
           ./apkeep -a ai.nousresearch.hermes.mobile -d apk-pure -o "arch=arm64-v8a,acknowledge_dangers=true" ack || true
           find ack -type f -exec ls -l {} + || true
 
+
+      - name: E - APKPure single APK probe
+        if: always()
+        run: |
+          mkdir -p single
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          curl -fL --max-time 300 -A "$UA" -e "https://apkpure.com/hermes-agent/ai.nousresearch.hermes.mobile" "https://d.apkpure.com/b/APK/ai.nousresearch.hermes.mobile?version=latest" -o single/probe.apk || echo SINGLE_APK_FAILED
+          ls -l single || true
+          python3 -c "
+import zipfile,sys,os
+p='single/probe.apk'
+if not os.path.exists(p):
+    print('NO_SINGLE_FILE'); sys.exit()
+print('size', os.path.getsize(p))
+if not zipfile.is_zipfile(p):
+    print('NOT_ZIP', open(p,'rb').read(200)[:200]); sys.exit()
+z=zipfile.ZipFile(p)
+names=z.namelist()
+print('entries', len(names))
+print('has_lib', any(n.startswith('lib/') for n in names))
+print('sample', names[:10])
+"
+
       - name: C - report hashes
         if: always()
         run: python3 check_hashes.py
@@ -37,7 +60,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete apkout -R "$GITHUB_REPOSITORY" -y --cleanup-tag 2>/dev/null || true
-          assets=$(find out ack -type f \( -name '*.xapk' -o -name '*.apk' \) -size +5M 2>/dev/null | head -5)
+          assets=$(find out ack single -type f \( -name '*.xapk' -o -name '*.apk' \) -size +5M 2>/dev/null | head -5)
           echo "assets: $assets"
           if [ -n "$assets" ]; then
             gh release create apkout -R "$GITHUB_REPOSITORY" --title "Hermes Mobile fetch result" --notes "auto-published by run $GITHUB_RUN_ID" $assets
