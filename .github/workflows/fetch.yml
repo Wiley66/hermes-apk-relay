@@ -10,47 +10,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: A - APKPure direct XAPK endpoint
+      - name: A - APKPure XAPK and single APK probe
         run: |
-          mkdir -p out
+          mkdir -p out single
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-          curl -fL --max-time 420 -A "$UA" -e "https://apkpure.com/hermes-agent/ai.nousresearch.hermes.mobile" "https://d.apkpure.com/b/XAPK/ai.nousresearch.hermes.mobile?version=latest" -o out/HermesMobile-apkpure.xapk || echo DIRECT_ENDPOINT_FAILED
-          ls -l out || true
+          curl -fL --max-time 420 -A "$UA" -e "https://apkpure.com/hermes-agent/ai.nousresearch.hermes.mobile" "https://d.apkpure.com/b/XAPK/ai.nousresearch.hermes.mobile?version=latest" -o out/HermesMobile-apkpure.xapk || echo XAPK_FAILED
+          curl -fL --max-time 420 -A "$UA" -e "https://apkpure.com/hermes-agent/ai.nousresearch.hermes.mobile" "https://d.apkpure.com/b/APK/ai.nousresearch.hermes.mobile?version=latest" -o single/single-probe.apk || echo SINGLE_FAILED
+          ls -l out single || true
 
-      - name: B - apkeep apk-pure fallback
+      - name: B - apkeep universal attempt
         if: always()
         run: |
           curl -sSL -o apkeep https://github.com/EFForg/apkeep/releases/latest/download/apkeep-x86_64-unknown-linux-gnu || true
           chmod +x apkeep 2>/dev/null || true
           mkdir -p ack
-          ./apkeep -a ai.nousresearch.hermes.mobile -d apk-pure -o "acknowledge_dangers=true" ack || echo APKEEP_FAILED
-          ./apkeep -a ai.nousresearch.hermes.mobile -d apk-pure -o "arch=arm64-v8a,acknowledge_dangers=true" ack || true
+          ./apkeep -a ai.nousresearch.hermes.mobile -d apk-pure -o "arch=universal,acknowledge_dangers=true" ack || echo APKEEP_UNIVERSAL_FAILED
           find ack -type f -exec ls -l {} + || true
 
-
-      - name: E - APKPure single APK probe
-        if: always()
-        run: |
-          mkdir -p single
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-          curl -fL --max-time 300 -A "$UA" -e "https://apkpure.com/hermes-agent/ai.nousresearch.hermes.mobile" "https://d.apkpure.com/b/APK/ai.nousresearch.hermes.mobile?version=latest" -o single/probe.apk || echo SINGLE_APK_FAILED
-          ls -l single || true
-          python3 -c "
-import zipfile,sys,os
-p='single/probe.apk'
-if not os.path.exists(p):
-    print('NO_SINGLE_FILE'); sys.exit()
-print('size', os.path.getsize(p))
-if not zipfile.is_zipfile(p):
-    print('NOT_ZIP', open(p,'rb').read(200)[:200]); sys.exit()
-z=zipfile.ZipFile(p)
-names=z.namelist()
-print('entries', len(names))
-print('has_lib', any(n.startswith('lib/') for n in names))
-print('sample', names[:10])
-"
-
-      - name: C - report hashes
+      - name: C - inspect artefacts
         if: always()
         run: python3 check_hashes.py
 
@@ -60,10 +37,10 @@ print('sample', names[:10])
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete apkout -R "$GITHUB_REPOSITORY" -y --cleanup-tag 2>/dev/null || true
-          assets=$(find out ack single -type f \( -name '*.xapk' -o -name '*.apk' \) -size +5M 2>/dev/null | head -5)
+          assets=$(find out single ack -type f \( -name '*.xapk' -o -name '*.apk' \) -size +5M 2>/dev/null | head -6)
           echo "assets: $assets"
           if [ -n "$assets" ]; then
-            gh release create apkout -R "$GITHUB_REPOSITORY" --title "Hermes Mobile fetch result" --notes "auto-published by run $GITHUB_RUN_ID" $assets
+            gh release create apkout -R "$GITHUB_REPOSITORY" --title "Hermes Mobile fetch result" --notes "run $GITHUB_RUN_ID" $assets
           else
             echo NO_ASSET_FOUND
           fi
